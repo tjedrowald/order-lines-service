@@ -1,0 +1,199 @@
+openapi: 3.0.3
+info:
+  title: Order Lines API
+  version: 1.0.0
+  description: |
+    Read and replace the lines of an order.
+
+    The lines of an order are a **snapshot**: every write carries the complete current set of lines, never a
+    delta. A line that is missing from a write is removed. The same rule applies to the `order-updated` Kafka
+    event (see `asyncapi.yaml`), so both ways in to the service mean the same thing.
+
+    Money is sent as an integer in the currency's **minor units** together with an ISO 4217 code
+    (`{"value": 1999, "currency": "EUR"}` is EUR 19.99). That avoids floating-point rounding and leaves
+    display formatting to the client.
+
+    Errors use `application/problem+json` (RFC 9457).
+servers:
+  - url: http://localhost:8080
+    description: Local (see README)
+tags:
+  - name: OrderLines
+    description: The lines of an order
+paths:
+  /orders/{orderId}/lines:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    get:
+      tags: [OrderLines]
+      operationId: getOrderLines
+      summary: Get the current lines of an order
+      responses:
+        "200":
+          description: The current lines of the order, with totals per currency.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderLines"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: |
+            No lines are stored for this order. An order that is unknown and an order whose last snapshot
+            had zero lines look the same, because the service only stores lines.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    put:
+      tags: [OrderLines]
+      operationId: replaceOrderLines
+      summary: Replace all lines of an order
+      description: |
+        Replaces the complete set of lines of the order with the request body. Lines not in the body are
+        removed, and an empty `lines` array removes them all. The call is idempotent.
+
+        The write uses the time the server received it as its event time. Writes for the same order, from this
+        endpoint or from Kafka, are serialized and applied all-or-nothing: a write is only applied when it is
+        newer than the last change stored for the order.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceOrderLinesRequest"
+      responses:
+        "204":
+          description: The lines were replaced.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: |
+            A change of this order that occurred at the same time as this request or later is already stored,
+            for example a Kafka event with a later `occurredAt`. Nothing was changed. Read the current lines and
+            decide whether to retry.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+components:
+  parameters:
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: Business identifier of the order.
+      schema:
+        type: string
+        pattern: "^[A-Z0-9-]{1,64}$"
+        example: ORD-2026-0001
+  responses:
+    BadRequest:
+      description: The request violates this contract or a business rule (for example, duplicate line numbers).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    OrderLines:
+      type: object
+      required: [orderId, lines, totals, lastChangedAt]
+      properties:
+        orderId:
+          type: string
+          example: ORD-2026-0001
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderLine"
+        totals:
+          type: array
+          description: The sum of `lineTotal` per currency. Usually a single entry.
+          items:
+            $ref: "#/components/schemas/Money"
+        lastChangedAt:
+          type: string
+          format: date-time
+          description: When the most recently applied change of this order occurred.
+    OrderLine:
+      type: object
+      required: [lineNo, sku, quantity, unitPrice, lineTotal]
+      properties:
+        lineNo:
+          type: integer
+          format: int32
+          example: 1
+        sku:
+          type: string
+          example: SKU-CHARGE-CABLE-T2
+        quantity:
+          type: integer
+          format: int32
+          example: 2
+        unitPrice:
+          $ref: "#/components/schemas/Money"
+        lineTotal:
+          $ref: "#/components/schemas/Money"
+    ReplaceOrderLinesRequest:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          maxItems: 500
+          description: The complete new set of lines. Line numbers must be unique.
+          items:
+            $ref: "#/components/schemas/OrderLineInput"
+    OrderLineInput:
+      type: object
+      required: [lineNo, sku, quantity, unitPrice]
+      properties:
+        lineNo:
+          type: integer
+          format: int32
+          minimum: 1
+          example: 1
+        sku:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: SKU-CHARGE-CABLE-T2
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          example: 2
+        unitPrice:
+          $ref: "#/components/schemas/Money"
+    Money:
+      type: object
+      required: [value, currency]
+      properties:
+        value:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The amount in minor units of the currency (cents for EUR).
+          example: 1999
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          description: ISO 4217 currency code.
+          example: EUR
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri

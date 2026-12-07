@@ -1,0 +1,21 @@
+{
+  "header": {
+    "eventId": "evt-0002",
+    "occurredAt": "2026-05-01T11:00:00Z",
+    "source": "webshop"
+  },
+  "data": {
+    "orderId": "ORD-DEMO-1",
+    "lines": [
+      {
+        "lineNo": 1,
+        "sku": "SKU-CHARGE-CABLE-T2",
+        "quantity": 2,
+        "unitPrice": {
+          "value": 24900,
+          "currency": "EUR"
+        }
+      }
+    ]
+  }
+}

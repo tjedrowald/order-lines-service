@@ -1,0 +1,39 @@
+{
+  "header": {
+    "eventId": "evt-0003",
+    "occurredAt": "2026-05-01T10:30:00Z",
+    "source": "webshop"
+  },
+  "data": {
+    "orderId": "ORD-DEMO-1",
+    "lines": [
+      {
+        "lineNo": 1,
+        "sku": "SKU-CHARGE-CABLE-T2",
+        "quantity": 1,
+        "unitPrice": {
+          "value": 24900,
+          "currency": "EUR"
+        }
+      },
+      {
+        "lineNo": 2,
+        "sku": "SKU-WALLBOX-11KW",
+        "quantity": 1,
+        "unitPrice": {
+          "value": 89900,
+          "currency": "EUR"
+        }
+      },
+      {
+        "lineNo": 3,
+        "sku": "SKU-MOUNTING-KIT",
+        "quantity": 1,
+        "unitPrice": {
+          "value": 4900,
+          "currency": "EUR"
+        }
+      }
+    ]
+  }
+}

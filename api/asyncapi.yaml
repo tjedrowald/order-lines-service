@@ -1,0 +1,162 @@
+asyncapi: 3.0.0
+info:
+  title: Order Lines Events
+  version: 1.0.0
+  description: |
+    Events consumed by the order-lines service.
+
+    **Snapshot semantics.** `data.lines` is the complete current set of lines of the order. It is never a
+    delta. A line missing from a newer event is removed, and an empty array means the order has no lines.
+    The field is *required*, so a producer cannot leave it ambiguous whether it meant "no lines" or "I did
+    not send lines".
+
+    **Ordering.** The message key is the `orderId`, so Kafka keeps the events of one order in order within a
+    partition. The consumer does not rely on that alone: retries, rebalances and replays can still deliver an
+    older event after a newer one. `header.occurredAt` decides which event is newer, and an event that is not
+    strictly newer than what is stored is skipped. That also makes redelivery idempotent.
+
+    **Errors.** An event that cannot be deserialised, violates this schema, or breaks a business rule
+    (for example, duplicate line numbers) cannot succeed on retry. It goes straight to
+    `orders.order-updated.v1.DLT`. Any other failure is retried with backoff first.
+defaultContentType: application/json
+servers:
+  local:
+    host: localhost:9092
+    protocol: kafka
+    description: Local broker from compose.yaml
+channels:
+  orderUpdated:
+    address: orders.order-updated.v1
+    description: The current state of an order's lines, published whenever they change.
+    messages:
+      orderUpdated:
+        $ref: "#/components/messages/OrderUpdated"
+    bindings:
+      kafka:
+        partitions: 3
+        bindingVersion: 0.5.0
+operations:
+  consumeOrderUpdated:
+    action: receive
+    channel:
+      $ref: "#/channels/orderUpdated"
+    summary: Store the snapshot of an order's lines.
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: [order-lines-service]
+        bindingVersion: 0.5.0
+components:
+  messages:
+    OrderUpdated:
+      name: OrderUpdated
+      title: Order updated
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/OrderUpdatedEvent"
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: The `data.orderId`. It must match, or the event is rejected.
+          bindingVersion: 0.5.0
+      examples:
+        - name: twoLines
+          summary: An order with two lines
+          payload:
+            header:
+              eventId: 7d0c5c2e-8f5e-4b8e-9a43-0f2a8f0e6c11
+              occurredAt: "2026-05-01T10:15:30Z"
+              source: webshop
+            data:
+              orderId: ORD-2026-0001
+              lines:
+                - lineNo: 1
+                  sku: SKU-CHARGE-CABLE-T2
+                  quantity: 1
+                  unitPrice: { value: 24900, currency: EUR }
+                - lineNo: 2
+                  sku: SKU-WALLBOX-11KW
+                  quantity: 1
+                  unitPrice: { value: 89900, currency: EUR }
+  schemas:
+    OrderUpdatedEvent:
+      type: object
+      required: [header, data]
+      properties:
+        header:
+          $ref: "#/components/schemas/EventHeader"
+        data:
+          $ref: "#/components/schemas/OrderUpdatedData"
+    EventHeader:
+      type: object
+      required: [eventId, occurredAt, source]
+      properties:
+        eventId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Unique per event. Used for tracing and stored as the last change that touched a line.
+          example: 7d0c5c2e-8f5e-4b8e-9a43-0f2a8f0e6c11
+        occurredAt:
+          type: string
+          format: date-time
+          description: When the change happened at the producer. This is the ordering key for out-of-order events.
+          example: "2026-05-01T10:15:30Z"
+        source:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: The producing system.
+          example: webshop
+    OrderUpdatedData:
+      type: object
+      required: [orderId, lines]
+      properties:
+        orderId:
+          type: string
+          pattern: "^[A-Z0-9-]{1,64}$"
+          example: ORD-2026-0001
+        lines:
+          type: array
+          maxItems: 500
+          description: The complete current set of lines. Empty means the order has no lines. Line numbers are unique.
+          items:
+            $ref: "#/components/schemas/EventOrderLine"
+    EventOrderLine:
+      type: object
+      required: [lineNo, sku, quantity, unitPrice]
+      properties:
+        lineNo:
+          type: integer
+          format: int32
+          minimum: 1
+          example: 1
+        sku:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: SKU-CHARGE-CABLE-T2
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          example: 1
+        unitPrice:
+          $ref: "#/components/schemas/EventMoney"
+    EventMoney:
+      type: object
+      required: [value, currency]
+      properties:
+        value:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Amount in minor units of the currency (cents for EUR).
+          example: 24900
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          description: ISO 4217 currency code.
+          example: EUR

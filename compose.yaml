@@ -1,0 +1,28 @@
+# Local dependencies for ./gradlew bootRun. The service itself runs on the host.
+#   docker compose up -d      (or: podman compose up -d)
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: order-lines-postgres
+    environment:
+      POSTGRES_DB: orderlines
+      POSTGRES_USER: orderlines
+      POSTGRES_PASSWORD: orderlines
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orderlines -d orderlines"]
+      interval: 2s
+      retries: 30
+
+  kafka:
+    # Single-node KRaft broker (no ZooKeeper). The image's defaults advertise localhost:9092, which is what the
+    # service on the host and the console tools inside the container both use. Topics are created by the service.
+    image: apache/kafka:4.1.0
+    container_name: order-lines-kafka
+    ports:
+      - "9092:9092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 5s
+      retries: 30

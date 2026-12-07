@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: order-lines-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/orderlines
+    username: orderlines
+    password: orderlines
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: order-lines-service
+      auto-offset-reset: earliest
+    listener:
+      # Partitions are spread over these threads (and over pods). One order's events stay on one partition,
+      # but see the AsyncAPI description for why the consumer does not rely on that alone.
+      concurrency: 3
+  mvc:
+    problemdetails:
+      enabled: true
+  web:
+    locale: en
+
+order-lines:
+  kafka:
+    order-updated-topic: orders.order-updated.v1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
